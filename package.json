@@ -12,6 +12,8 @@
     "smoke:humanize": "node scripts/smoke-humanize.cjs"
   },
   "dependencies": {
+    "exifr": "^7.1.3",
+    "music-metadata": "^13.10.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },
