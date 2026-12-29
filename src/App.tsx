@@ -602,7 +602,7 @@ export default function App() {
       <Modal open={showAbout} title="Honesty & limits" onClose={() => setShowAbout(false)}>
         <div className="space-y-3 text-sm">
           <p>
-            <strong className="text-violet-100">Spectral Humanizer</strong> is a creative audio
+            <strong className="text-violet-100">Spectral Studio</strong> is a creative audio
             toolkit for artists working with AI-assisted music. Detection measures real signal
             features (dynamics, envelope stability, rests, spectral motion, pitch lock, stereo
             correlation) and explains the score in plain English — it is{' '}
