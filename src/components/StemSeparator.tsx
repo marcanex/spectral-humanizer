@@ -136,6 +136,8 @@ export function StemSeparator() {
       const weights = new Float32Array(total)
       const fadeWindow = makeWindow(SEGMENT_SAMPLES, OVERLAP)
       const chunkBuffer = new Float32Array(2 * SEGMENT_SAMPLES)
+      const activeSession = session!
+      const Tensor = TensorConstructor!
 
       for (let chunk = 0; chunk < chunks; chunk++) {
         setStatus(`Separating stems · segment ${chunk + 1} of ${chunks} · ${engine || 'AI model'}`)
@@ -153,12 +155,12 @@ export function StemSeparator() {
             .set(mix[channel].subarray(start, end))
         }
 
-        const input = new TensorConstructor!(
+        const input = new Tensor(
           'float32',
           chunkBuffer,
           [1, 2, SEGMENT_SAMPLES],
         )
-        const result = await session.run({ mix: input })
+        const result = await activeSession.run({ mix: input })
         const tensor = result.stems
         if (!tensor) throw new Error('The separation model returned no stem tensor.')
         const values = tensor.data as Float32Array
