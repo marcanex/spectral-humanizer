@@ -20,9 +20,12 @@ function displayValue(value: unknown): string {
   if (typeof value === 'object') {
     if ('text' in value && typeof value.text === 'string') return value.text
     if ('value' in value) return displayValue(value.value)
-    if ('data' in value && (value.data instanceof Uint8Array || ArrayBuffer.isView(value.data))) {
-      const format = 'format' in value ? String(value.format) : 'embedded image'
-      return `${format} · ${value.data.byteLength} bytes`
+    if ('data' in value) {
+      const data = value.data
+      if (data instanceof Uint8Array || ArrayBuffer.isView(data)) {
+        const format = 'format' in value ? String(value.format) : 'embedded image'
+        return `${format} · ${data.byteLength} bytes`
+      }
     }
     return JSON.stringify(value)
   }
@@ -43,7 +46,7 @@ function saveJson(filename: string, data: unknown) {
   anchor.href = url
   anchor.download = filename
   anchor.click()
-  URL.revokeObjectURL(url)
+  globalThis.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function MetadataRows({ rows }: { rows: MetadataRow[] }) {
