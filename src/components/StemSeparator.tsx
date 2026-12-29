@@ -136,11 +136,12 @@ export function StemSeparator() {
       const weights = new Float32Array(total)
       const fadeWindow = makeWindow(SEGMENT_SAMPLES, OVERLAP)
       const chunkBuffer = new Float32Array(2 * SEGMENT_SAMPLES)
-      const activeSession = session!
-      const Tensor = TensorConstructor!
+      let activeSession = session!
+      let Tensor = TensorConstructor!
+      let activeEngine = engine
 
       for (let chunk = 0; chunk < chunks; chunk++) {
-        setStatus(`Separating stems · segment ${chunk + 1} of ${chunks} · ${engine || 'AI model'}`)
+        setStatus(`Separating stems · segment ${chunk + 1} of ${chunks} · ${activeEngine || 'AI model'}`)
         const start = chunk * STRIDE
         const end = Math.min(start + SEGMENT_SAMPLES, total)
         const chunkLength = end - start
@@ -155,12 +156,31 @@ export function StemSeparator() {
             .set(mix[channel].subarray(start, end))
         }
 
-        const input = new Tensor(
-          'float32',
-          chunkBuffer,
-          [1, 2, SEGMENT_SAMPLES],
-        )
-        const result = await activeSession.run({ mix: input })
+        let result: Awaited<ReturnType<InferenceSession['run']>>
+        try {
+          const input = new Tensor('float32', chunkBuffer, [1, 2, SEGMENT_SAMPLES])
+          result = await activeSession.run({ mix: input })
+        } catch (inferenceError) {
+          if (activeEngine !== 'WebGPU') throw inferenceError
+          setStatus('WebGPU inference failed; switching to the CPU engine…')
+          activeSession.release()
+          const wasm = await import('onnxruntime-web')
+          const threads = window.crossOriginIsolated
+            ? Math.max(1, Math.min(navigator.hardwareConcurrency || 2, 4))
+            : 1
+          wasm.env.wasm.numThreads = threads
+          activeSession = await wasm.InferenceSession.create(MODEL_URL, {
+            executionProviders: ['wasm'],
+            graphOptimizationLevel: 'all',
+          })
+          Tensor = wasm.Tensor
+          activeEngine = 'WASM CPU'
+          sessionRef.current = activeSession
+          tensorConstructorRef.current = Tensor
+          setEngine(activeEngine)
+          const input = new Tensor('float32', chunkBuffer, [1, 2, SEGMENT_SAMPLES])
+          result = await activeSession.run({ mix: input })
+        }
         const tensor = result.stems
         if (!tensor) throw new Error('The separation model returned no stem tensor.')
         const values = tensor.data as Float32Array
