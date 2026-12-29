@@ -28,6 +28,13 @@ npm run build
 npm run deploy
 ```
 
+## Metadata Lab
+
+- Reads embedded audio tags and technical properties from supported formats using the browser-compatible `music-metadata` parser.
+- Shows common tags and native format-specific tags, including parser warnings where available.
+- Reads image EXIF, GPS, XMP and related fields from supported image formats using `exifr`.
+- Exports parsed audio or image metadata as JSON. All parsing is local; inspect GPS and device fields before sharing exported image metadata.
+
 ## Install on mobile
 
 Spectral Studio is configured as an installable progressive web app (PWA). Open the live site in a supported mobile browser and use the browser's **Add to Home screen** or **Install app** command. After the first successful load, the service worker caches the app shell for offline reopening. Audio processing itself remains local to the device.
@@ -42,7 +49,8 @@ Spectral Studio is configured as an installable progressive web app (PWA). Open 
 6. A/B compare — original vs humanized playback and bypass
 7. WAV export — 16-bit PCM or 32-bit float
 8. History — session metadata in localStorage
-9. Keyboard shortcuts, settings, and honesty / limits modal
+9. Metadata Lab — audio tags, native fields, technical properties, image EXIF/XMP and JSON export
+10. Keyboard shortcuts, settings, and honesty / limits modal
 
 ## Detection heuristics
 
