@@ -15,9 +15,15 @@ function displayValue(value: unknown): string {
   if (value == null) return ''
   if (value instanceof Date) return value.toISOString()
   if (Array.isArray(value)) return value.map(displayValue).filter(Boolean).join(', ')
+  if (ArrayBuffer.isView(value)) return `[binary data · ${value.byteLength} bytes]`
+  if (value instanceof ArrayBuffer) return `[binary data · ${value.byteLength} bytes]`
   if (typeof value === 'object') {
     if ('text' in value && typeof value.text === 'string') return value.text
     if ('value' in value) return displayValue(value.value)
+    if ('data' in value && (value.data instanceof Uint8Array || ArrayBuffer.isView(value.data))) {
+      const format = 'format' in value ? String(value.format) : 'embedded image'
+      return `${format} · ${value.data.byteLength} bytes`
+    }
     return JSON.stringify(value)
   }
   return String(value)
