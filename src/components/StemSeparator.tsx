@@ -8,7 +8,7 @@ const SAMPLE_RATE = 44100
 const SEGMENT_SAMPLES = 343980
 const OVERLAP = Math.floor(SEGMENT_SAMPLES / 4)
 const STRIDE = SEGMENT_SAMPLES - OVERLAP
-const MAX_DURATION_SECONDS = 240
+const MAX_DURATION_SECONDS = 90
 
 type Stereo = [Float32Array, Float32Array]
 type StemOutput = { name: string; url: string }
@@ -129,10 +129,10 @@ export function StemSeparator() {
       }
 
       setStatus('Allocating stem buffers…')
-      const output = Array.from({ length: 4 }, () => [
-        new Float32Array(total),
-        new Float32Array(total),
-      ]) as Stereo[]
+      const output = Array.from(
+        { length: 4 },
+        (): Stereo => [new Float32Array(total), new Float32Array(total)],
+      )
       const weights = new Float32Array(total)
       const fadeWindow = makeWindow(SEGMENT_SAMPLES, OVERLAP)
       const chunkBuffer = new Float32Array(2 * SEGMENT_SAMPLES)
@@ -276,7 +276,7 @@ export function StemSeparator() {
       )}
 
       <p className="text-[10px] leading-relaxed text-violet-300/50">
-        The first run downloads an approximately 166 MB model from Hugging Face. The model runs on your device; only the model file is downloaded. Processing speed and memory use depend on your phone and browser. The current mobile limit is four minutes per track.
+        The first run downloads an approximately 166 MB model from Hugging Face. The model runs on your device; only the model file is downloaded. Processing speed and memory use depend on your phone and browser. The current mobile limit is 90 seconds per track.
       </p>
     </section>
   )
