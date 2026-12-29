@@ -163,7 +163,7 @@ export function StemSeparator() {
         } catch (inferenceError) {
           if (activeEngine !== 'WebGPU') throw inferenceError
           setStatus('WebGPU inference failed; switching to the CPU engine…')
-          activeSession.release()
+          await activeSession.release()
           const wasm = await import('onnxruntime-web')
           const threads = window.crossOriginIsolated
             ? Math.max(1, Math.min(navigator.hardwareConcurrency || 2, 4))
