@@ -55,6 +55,8 @@ function MetadataRows({ rows }: { rows: MetadataRow[] }) {
 }
 
 export function MetadataPanel({ audioFile }: { audioFile: File | null }) {
+  const [manualAudioFile, setManualAudioFile] = useState<File | null>(null)
+  const selectedAudioFile = audioFile ?? manualAudioFile
   const [audioReport, setAudioReport] = useState<AudioReport | null>(null)
   const [audioStatus, setAudioStatus] = useState<'idle' | 'loading' | 'ready' | 'empty' | 'error'>('idle')
   const [audioError, setAudioError] = useState('')
@@ -65,7 +67,7 @@ export function MetadataPanel({ audioFile }: { audioFile: File | null }) {
 
   useEffect(() => {
     let cancelled = false
-    if (!audioFile) {
+    if (!selectedAudioFile) {
       setAudioReport(null)
       setAudioStatus('idle')
       setAudioError('')
@@ -76,7 +78,7 @@ export function MetadataPanel({ audioFile }: { audioFile: File | null }) {
     setAudioError('')
     void (async () => {
       try {
-        const parsed = await parseBlob(audioFile)
+        const parsed = await parseBlob(selectedAudioFile)
         const common = parsed.common as unknown as Record<string, unknown>
         const format = parsed.format as unknown as Record<string, unknown>
         const tags = rowsFromObject(common)
@@ -118,7 +120,7 @@ export function MetadataPanel({ audioFile }: { audioFile: File | null }) {
     })()
 
     return () => { cancelled = true }
-  }, [audioFile])
+  }, [selectedAudioFile])
 
   useEffect(() => {
     let cancelled = false
@@ -149,11 +151,11 @@ export function MetadataPanel({ audioFile }: { audioFile: File | null }) {
   }, [imageFile])
 
   const audioExport = useMemo(() => audioReport ? {
-    filename: audioFile?.name ?? '',
-    fileSizeBytes: audioFile?.size ?? 0,
-    mimeType: audioFile?.type ?? '',
+    filename: selectedAudioFile?.name ?? '',
+    fileSizeBytes: selectedAudioFile?.size ?? 0,
+    mimeType: selectedAudioFile?.type ?? '',
     ...audioReport,
-  } : null, [audioFile, audioReport])
+  } : null, [selectedAudioFile, audioReport])
 
   return (
     <section className="panel p-5 space-y-5">
@@ -179,10 +181,24 @@ export function MetadataPanel({ audioFile }: { audioFile: File | null }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-sm font-semibold text-orange-200">Loaded audio file</h4>
           <span className="text-[10px] text-violet-300/50">
-            {audioStatus === 'loading' ? 'Reading tags…' : audioFile?.name ?? 'No audio selected'}
+            {audioStatus === 'loading' ? 'Reading tags…' : selectedAudioFile?.name ?? 'No audio selected'}
           </span>
         </div>
-        {!audioFile && <p className="text-xs text-violet-300/45">Load an audio track to inspect its metadata.</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="btn btn-ghost !text-xs cursor-pointer">
+            Choose audio file
+            <input
+              type="file"
+              accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.flac,.aiff,.aif,.ape,.wma,.dsf,.dff,.mka,.webm"
+              className="sr-only"
+              onChange={(event) => {
+                setManualAudioFile(event.target.files?.[0] ?? null)
+                event.target.value = ''
+              }}
+            />
+          </label>
+          <span className="text-[10px] text-violet-300/45">Metadata-only inspection also works for files the browser cannot play.</span>
+        </div>
         {audioError && <p className="text-xs text-rose-300 break-words">{audioError}</p>}
         {audioStatus === 'empty' && <p className="text-xs text-violet-300/55">No embedded tags were detected. The file may still contain valid audio.</p>}
         {audioReport && (
