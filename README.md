@@ -33,7 +33,7 @@ npm run deploy
 - Reads embedded audio tags and technical properties from supported formats using the browser-compatible `music-metadata` parser.
 - Shows common tags and native format-specific tags, including parser warnings where available.
 - Reads image EXIF, GPS, XMP and related fields from supported image formats using `exifr`.
-- Runs four-stem HT-Demucs ONNX separation in the browser (vocals, drums, bass and other/instruments) with WebGPU when available and WASM CPU fallback. The first model download is approximately 166 MB; current mobile duration limit is four minutes.
+- Runs four-stem HT-Demucs ONNX separation in the browser (vocals, drums, bass and other/instruments) with WebGPU when available and WASM CPU fallback. The first model download is approximately 166 MB; current mobile duration limit is 90 seconds.
 - Exports parsed audio or image metadata as JSON. All parsing is local; inspect GPS and device fields before sharing exported image metadata.
 
 ## Install on mobile
