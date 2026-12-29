@@ -61,6 +61,7 @@ function encodeStereoWav(stereo: Stereo): Blob {
 
 export function StemSeparator() {
   const sessionRef = useRef<InferenceSession | null>(null)
+  const tensorConstructorRef = useRef<typeof import('onnxruntime-web').Tensor | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [stems, setStems] = useState<StemOutput[]>([])
   const [status, setStatus] = useState('Choose a track to separate into four stems.')
@@ -96,7 +97,8 @@ export function StemSeparator() {
       const chunks = Math.max(1, Math.ceil(total / STRIDE))
 
       let session = sessionRef.current
-      if (!session) {
+      let TensorConstructor = tensorConstructorRef.current
+      if (!session || !TensorConstructor) {
         setStatus('Preparing the AI model (about 166 MB, first run only)…')
         const threads = window.crossOriginIsolated
           ? Math.max(1, Math.min(navigator.hardwareConcurrency || 2, 4))
@@ -109,6 +111,7 @@ export function StemSeparator() {
             executionProviders: ['webgpu'],
             graphOptimizationLevel: 'all',
           })
+          TensorConstructor = webgpu.Tensor as typeof import('onnxruntime-web').Tensor
           setEngine('WebGPU')
         } catch (gpuError) {
           console.warn('WebGPU unavailable for stem separation; falling back to WASM.', gpuError)
@@ -118,9 +121,11 @@ export function StemSeparator() {
             executionProviders: ['wasm'],
             graphOptimizationLevel: 'all',
           })
+          TensorConstructor = wasm.Tensor
           setEngine('WASM CPU')
         }
         sessionRef.current = session
+        tensorConstructorRef.current = TensorConstructor
       }
 
       setStatus('Allocating stem buffers…')
@@ -137,6 +142,9 @@ export function StemSeparator() {
         const start = chunk * STRIDE
         const end = Math.min(start + SEGMENT_SAMPLES, total)
         const chunkLength = end - start
+        const chunkWindow = fadeWindow.slice()
+        if (chunk === 0) chunkWindow.fill(1, 0, OVERLAP)
+        if (chunk === chunks - 1) chunkWindow.fill(1, SEGMENT_SAMPLES - OVERLAP)
         chunkBuffer.fill(0)
 
         for (let channel = 0; channel < 2; channel++) {
@@ -145,7 +153,7 @@ export function StemSeparator() {
             .set(mix[channel].subarray(start, end))
         }
 
-        const input = new (await import('onnxruntime-web')).Tensor(
+        const input = new TensorConstructor!(
           'float32',
           chunkBuffer,
           [1, 2, SEGMENT_SAMPLES],
@@ -161,12 +169,12 @@ export function StemSeparator() {
             const channelOffset = stemOffset + channel * SEGMENT_SAMPLES
             for (let sample = 0; sample < chunkLength; sample++) {
               output[stem][channel][start + sample] +=
-                values[channelOffset + sample]! * fadeWindow[sample]!
+                values[channelOffset + sample]! * chunkWindow[sample]!
             }
           }
         }
         for (let sample = 0; sample < chunkLength; sample++) {
-          weights[start + sample] += fadeWindow[sample]!
+          weights[start + sample] += chunkWindow[sample]!
         }
         await new Promise((resolve) => globalThis.setTimeout(resolve, 0))
       }
