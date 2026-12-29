@@ -23,6 +23,7 @@ import {
   saveSettings,
 } from './lib/storage'
 import { matchPreset } from './lib/presets'
+import { MetadataPanel } from './components/MetadataPanel'
 import type {
   AppSettings,
   AudioSession,
@@ -47,6 +48,7 @@ export default function App() {
   const [original, setOriginal] = useState<AudioBuffer | null>(null)
   const [humanized, setHumanized] = useState<AudioBuffer | null>(null)
   const [fileName, setFileName] = useState<string>('')
+  const [sourceFile, setSourceFile] = useState<File | null>(null)
   const [fileMeta, setFileMeta] = useState<{ size: number; type: string } | null>(null)
   const [compare, setCompare] = useState<CompareMode>('original')
   const [busy, setBusy] = useState(false)
@@ -110,6 +112,7 @@ export default function App() {
       try {
         const buffer = await decodeAudioFile(file)
         setOriginal(buffer)
+        setSourceFile(file)
         setHumanized(null)
         setFileName(file.name)
         setFileMeta({ size: file.size, type: file.type || 'audio' })
@@ -329,6 +332,7 @@ export default function App() {
                     className="btn btn-ghost !text-xs"
                     onClick={() => {
                       setOriginal(null)
+                      setSourceFile(null)
                       setHumanized(null)
                       setDetection(null)
                       setFileName('')
@@ -385,6 +389,8 @@ export default function App() {
                 </div>
               </div>
             </section>
+
+            <MetadataPanel audioFile={sourceFile} />
 
             <div className="grid lg:grid-cols-2 gap-6">
               <section className="panel p-5 space-y-4">
