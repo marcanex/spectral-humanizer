@@ -303,6 +303,8 @@ export default function App() {
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6 space-y-6">
+        <MetadataPanel audioFile={sourceFile} />
+
         {!original && <DropZone onFiles={onFiles} disabled={busy} />}
 
         {original && (
@@ -389,8 +391,6 @@ export default function App() {
                 </div>
               </div>
             </section>
-
-            <MetadataPanel audioFile={sourceFile} />
 
             <div className="grid lg:grid-cols-2 gap-6">
               <section className="panel p-5 space-y-4">
