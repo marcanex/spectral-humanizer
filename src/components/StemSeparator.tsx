@@ -74,10 +74,7 @@ export function StemSeparator() {
   const separate = async () => {
     if (!file || busy) return
     setBusy(true)
-    setStems((previous) => {
-      for (const stem of previous) URL.revokeObjectURL(stem.url)
-      return []
-    })
+    setStems([])
 
     try {
       setStatus('Decoding audio…')
@@ -132,7 +129,7 @@ export function StemSeparator() {
         new Float32Array(total),
       ]) as Stereo[]
       const weights = new Float32Array(total)
-      const window = makeWindow(SEGMENT_SAMPLES, OVERLAP)
+      const fadeWindow = makeWindow(SEGMENT_SAMPLES, OVERLAP)
       const chunkBuffer = new Float32Array(2 * SEGMENT_SAMPLES)
 
       for (let chunk = 0; chunk < chunks; chunk++) {
@@ -164,14 +161,14 @@ export function StemSeparator() {
             const channelOffset = stemOffset + channel * SEGMENT_SAMPLES
             for (let sample = 0; sample < chunkLength; sample++) {
               output[stem][channel][start + sample] +=
-                values[channelOffset + sample]! * window[sample]!
+                values[channelOffset + sample]! * fadeWindow[sample]!
             }
           }
         }
         for (let sample = 0; sample < chunkLength; sample++) {
-          weights[start + sample] += window[sample]!
+          weights[start + sample] += fadeWindow[sample]!
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 0))
+        await new Promise((resolve) => globalThis.setTimeout(resolve, 0))
       }
 
       setStatus('Recombining overlapping segments and preparing WAV files…')
@@ -218,10 +215,7 @@ export function StemSeparator() {
           disabled={busy}
           onChange={(event) => {
             setFile(event.target.files?.[0] ?? null)
-            setStems((previous) => {
-              for (const stem of previous) URL.revokeObjectURL(stem.url)
-              return []
-            })
+            setStems([])
             setStatus(event.target.files?.[0] ? 'Ready to separate.' : 'Choose a track to separate into four stems.')
           }}
         />
