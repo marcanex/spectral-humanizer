@@ -24,6 +24,7 @@ import {
 } from './lib/storage'
 import { matchPreset } from './lib/presets'
 import { MetadataPanel } from './components/MetadataPanel'
+import { StemSeparator } from './components/StemSeparator'
 import type {
   AppSettings,
   AudioSession,
@@ -304,6 +305,7 @@ export default function App() {
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6 space-y-6">
         <MetadataPanel audioFile={sourceFile} />
+        <StemSeparator />
 
         {!original && <DropZone onFiles={onFiles} disabled={busy} />}
 
