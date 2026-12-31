@@ -1,0 +1,283 @@
+import { useEffect, useRef, useState } from 'react'
+import type { InferenceSession } from 'onnxruntime-web'
+import { decodeAudioFile } from '../lib/audioUtils'
+
+const MODEL_URL =
+  'https://huggingface.co/StemSplitio/htdemucs-onnx/resolve/main/htdemucs_fp16weights.onnx'
+const SAMPLE_RATE = 44100
+const SEGMENT_SAMPLES = 343980
+const OVERLAP = Math.floor(SEGMENT_SAMPLES / 4)
+const STRIDE = SEGMENT_SAMPLES - OVERLAP
+const MAX_DURATION_SECONDS = 90
+
+type Stereo = [Float32Array, Float32Array]
+type StemOutput = { name: string; url: string }
+
+const STEM_NAMES = ['Drums', 'Bass', 'Other / Instruments', 'Vocals'] as const
+
+function makeWindow(length: number, overlap: number): Float32Array {
+  const window = new Float32Array(length).fill(1)
+  for (let i = 0; i < overlap; i++) {
+    const value = i / overlap
+    window[i] = value
+    window[length - 1 - i] = value
+  }
+  return window
+}
+
+function encodeStereoWav(stereo: Stereo): Blob {
+  const length = stereo[0].length
+  const dataBytes = length * 4
+  const buffer = new ArrayBuffer(44 + dataBytes)
+  const view = new DataView(buffer)
+  const writeText = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i))
+  }
+
+  writeText(0, 'RIFF')
+  view.setUint32(4, 36 + dataBytes, true)
+  writeText(8, 'WAVE')
+  writeText(12, 'fmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 2, true)
+  view.setUint32(24, SAMPLE_RATE, true)
+  view.setUint32(28, SAMPLE_RATE * 4, true)
+  view.setUint16(32, 4, true)
+  view.setUint16(34, 16, true)
+  writeText(36, 'data')
+  view.setUint32(40, dataBytes, true)
+
+  let offset = 44
+  for (let i = 0; i < length; i++) {
+    for (let channel = 0; channel < 2; channel++) {
+      const sample = Math.max(-1, Math.min(1, stereo[channel][i]))
+      view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true)
+      offset += 2
+    }
+  }
+  return new Blob([buffer], { type: 'audio/wav' })
+}
+
+export function StemSeparator() {
+  const sessionRef = useRef<InferenceSession | null>(null)
+  const tensorConstructorRef = useRef<typeof import('onnxruntime-web').Tensor | null>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const [stems, setStems] = useState<StemOutput[]>([])
+  const [status, setStatus] = useState('Choose a track to separate into four stems.')
+  const [busy, setBusy] = useState(false)
+  const [engine, setEngine] = useState('')
+
+  useEffect(() => () => {
+    for (const stem of stems) URL.revokeObjectURL(stem.url)
+  }, [stems])
+
+  const separate = async () => {
+    if (!file || busy) return
+    setBusy(true)
+    setStems([])
+
+    try {
+      setStatus('Decoding audio…')
+      const decoded = await decodeAudioFile(file)
+      if (decoded.duration > MAX_DURATION_SECONDS) {
+        throw new Error('For this mobile-first build, the current limit is 90 seconds per separation. Shorten the track and try again.')
+      }
+
+      setStatus('Resampling to stereo 44.1 kHz…')
+      const targetLength = Math.ceil(decoded.duration * SAMPLE_RATE)
+      const offline = new OfflineAudioContext(2, targetLength, SAMPLE_RATE)
+      const source = offline.createBufferSource()
+      source.buffer = decoded
+      source.connect(offline.destination)
+      source.start(0)
+      const audio = await offline.startRendering()
+      const mix: Stereo = [audio.getChannelData(0), audio.getChannelData(1)]
+      const total = mix[0].length
+      const chunks = Math.max(1, Math.ceil(total / STRIDE))
+
+      let session = sessionRef.current
+      let TensorConstructor = tensorConstructorRef.current
+      if (!session || !TensorConstructor) {
+        setStatus('Preparing the AI model (about 166 MB, first run only)…')
+        const threads = window.crossOriginIsolated
+          ? Math.max(1, Math.min(navigator.hardwareConcurrency || 2, 4))
+          : 1
+
+        try {
+          const webgpu = await import('onnxruntime-web/webgpu')
+          webgpu.env.wasm.numThreads = threads
+          session = await webgpu.InferenceSession.create(MODEL_URL, {
+            executionProviders: ['webgpu'],
+            graphOptimizationLevel: 'all',
+          })
+          TensorConstructor = webgpu.Tensor as typeof import('onnxruntime-web').Tensor
+          setEngine('WebGPU')
+        } catch (gpuError) {
+          console.warn('WebGPU unavailable for stem separation; falling back to WASM.', gpuError)
+          const wasm = await import('onnxruntime-web')
+          wasm.env.wasm.numThreads = threads
+          session = await wasm.InferenceSession.create(MODEL_URL, {
+            executionProviders: ['wasm'],
+            graphOptimizationLevel: 'all',
+          })
+          TensorConstructor = wasm.Tensor
+          setEngine('WASM CPU')
+        }
+        sessionRef.current = session
+        tensorConstructorRef.current = TensorConstructor
+      }
+
+      setStatus('Allocating stem buffers…')
+      const output = Array.from(
+        { length: 4 },
+        (): Stereo => [new Float32Array(total), new Float32Array(total)],
+      )
+      const weights = new Float32Array(total)
+      const fadeWindow = makeWindow(SEGMENT_SAMPLES, OVERLAP)
+      const chunkBuffer = new Float32Array(2 * SEGMENT_SAMPLES)
+      let activeSession = session!
+      let Tensor = TensorConstructor!
+      let activeEngine = engine
+
+      for (let chunk = 0; chunk < chunks; chunk++) {
+        setStatus(`Separating stems · segment ${chunk + 1} of ${chunks} · ${activeEngine || 'AI model'}`)
+        const start = chunk * STRIDE
+        const end = Math.min(start + SEGMENT_SAMPLES, total)
+        const chunkLength = end - start
+        const chunkWindow = fadeWindow.slice()
+        if (chunk === 0) chunkWindow.fill(1, 0, OVERLAP)
+        if (chunk === chunks - 1) chunkWindow.fill(1, SEGMENT_SAMPLES - OVERLAP)
+        chunkBuffer.fill(0)
+
+        for (let channel = 0; channel < 2; channel++) {
+          chunkBuffer
+            .subarray(channel * SEGMENT_SAMPLES, channel * SEGMENT_SAMPLES + chunkLength)
+            .set(mix[channel].subarray(start, end))
+        }
+
+        let result: Awaited<ReturnType<InferenceSession['run']>>
+        try {
+          const input = new Tensor('float32', chunkBuffer, [1, 2, SEGMENT_SAMPLES])
+          result = await activeSession.run({ mix: input })
+        } catch (inferenceError) {
+          if (activeEngine !== 'WebGPU') throw inferenceError
+          setStatus('WebGPU inference failed; switching to the CPU engine…')
+          await activeSession.release()
+          const wasm = await import('onnxruntime-web')
+          const threads = window.crossOriginIsolated
+            ? Math.max(1, Math.min(navigator.hardwareConcurrency || 2, 4))
+            : 1
+          wasm.env.wasm.numThreads = threads
+          activeSession = await wasm.InferenceSession.create(MODEL_URL, {
+            executionProviders: ['wasm'],
+            graphOptimizationLevel: 'all',
+          })
+          Tensor = wasm.Tensor
+          activeEngine = 'WASM CPU'
+          sessionRef.current = activeSession
+          tensorConstructorRef.current = Tensor
+          setEngine(activeEngine)
+          const input = new Tensor('float32', chunkBuffer, [1, 2, SEGMENT_SAMPLES])
+          result = await activeSession.run({ mix: input })
+        }
+        const tensor = result.stems
+        if (!tensor) throw new Error('The separation model returned no stem tensor.')
+        const values = tensor.data as Float32Array
+
+        for (let stem = 0; stem < 4; stem++) {
+          const stemOffset = stem * 2 * SEGMENT_SAMPLES
+          for (let channel = 0; channel < 2; channel++) {
+            const channelOffset = stemOffset + channel * SEGMENT_SAMPLES
+            for (let sample = 0; sample < chunkLength; sample++) {
+              output[stem][channel][start + sample] +=
+                values[channelOffset + sample]! * chunkWindow[sample]!
+            }
+          }
+        }
+        for (let sample = 0; sample < chunkLength; sample++) {
+          weights[start + sample] += chunkWindow[sample]!
+        }
+        await new Promise((resolve) => globalThis.setTimeout(resolve, 0))
+      }
+
+      setStatus('Recombining overlapping segments and preparing WAV files…')
+      for (let stem = 0; stem < 4; stem++) {
+        for (let channel = 0; channel < 2; channel++) {
+          for (let sample = 0; sample < total; sample++) {
+            output[stem][channel][sample] /= Math.max(weights[sample]!, 1e-8)
+          }
+        }
+      }
+
+      const nextStems = output.map((channels, index) => ({
+        name: STEM_NAMES[index]!,
+        url: URL.createObjectURL(encodeStereoWav(channels)),
+      }))
+      setStems(nextStems)
+      setStatus('Separation complete. Preview or download each stem below.')
+    } catch (error) {
+      console.error(error)
+      setStatus(error instanceof Error ? error.message : 'Stem separation failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="panel p-5 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 className="font-display text-lg text-violet-50">AI stem separation</h3>
+          <p className="text-[10px] text-violet-300/55 mt-0.5">
+            HT-Demucs · vocals, drums, bass and instruments · on-device inference
+          </p>
+        </div>
+        <span className="text-[10px] uppercase tracking-wider text-orange-300/70">No audio upload</span>
+      </div>
+
+      <label className="block rounded-xl border border-dashed border-violet-400/30 bg-black/20 p-4">
+        <span className="block text-xs text-violet-200 mb-2">Choose an audio file</span>
+        <input
+          type="file"
+          accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aiff,.aif"
+          className="block w-full text-xs text-violet-200 file:mr-3 file:rounded-lg file:border-0 file:bg-violet-700 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white"
+          disabled={busy}
+          onChange={(event) => {
+            setFile(event.target.files?.[0] ?? null)
+            setStems([])
+            setStatus(event.target.files?.[0] ? 'Ready to separate.' : 'Choose a track to separate into four stems.')
+          }}
+        />
+        {file && <span className="block mt-2 text-[10px] text-violet-300/60 break-all">{file.name}</span>}
+      </label>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="btn btn-primary" disabled={!file || busy} onClick={() => void separate()}>
+          {busy ? 'Separating…' : 'Separate into 4 stems'}
+        </button>
+        <p className="text-xs text-violet-300/70" aria-live="polite">{status}</p>
+      </div>
+
+      {stems.length > 0 && (
+        <div className="grid sm:grid-cols-2 gap-3">
+          {stems.map((stem) => (
+            <div key={stem.name} className="rounded-xl border border-violet-500/15 bg-black/25 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-violet-100">{stem.name}</span>
+                <a className="text-xs text-orange-200 underline underline-offset-2" href={stem.url} download={`${stem.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.wav`}>
+                  Download WAV
+                </a>
+              </div>
+              <audio className="w-full h-9" controls preload="none" src={stem.url} />
+            </div>
+          ))}
+        </div>
+      )}
+
+      <p className="text-[10px] leading-relaxed text-violet-300/50">
+        The first run downloads an approximately 166 MB model from Hugging Face. The model runs on your device; only the model file is downloaded. Processing speed and memory use depend on your phone and browser. The current mobile limit is 90 seconds per track.
+      </p>
+    </section>
+  )
+}

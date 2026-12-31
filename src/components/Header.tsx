@@ -16,10 +16,10 @@ export function Header({
           </div>
           <div className="min-w-0">
             <h1 className="font-display text-lg sm:text-xl tracking-wide text-violet-50 truncate">
-              Spectral Humanizer
+              Spectral Studio
             </h1>
             <p className="text-[11px] sm:text-xs text-violet-300/65 truncate">
-              AI music detector &amp; humanizer — Spektor / THE ALKHEMYST toolkit
+              Audio analysis &amp; creative processing — local-first
             </p>
           </div>
         </div>

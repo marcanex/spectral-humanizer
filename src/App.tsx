@@ -23,6 +23,8 @@ import {
   saveSettings,
 } from './lib/storage'
 import { matchPreset } from './lib/presets'
+import { MetadataPanel } from './components/MetadataPanel'
+import { StemSeparator } from './components/StemSeparator'
 import type {
   AppSettings,
   AudioSession,
@@ -47,6 +49,7 @@ export default function App() {
   const [original, setOriginal] = useState<AudioBuffer | null>(null)
   const [humanized, setHumanized] = useState<AudioBuffer | null>(null)
   const [fileName, setFileName] = useState<string>('')
+  const [sourceFile, setSourceFile] = useState<File | null>(null)
   const [fileMeta, setFileMeta] = useState<{ size: number; type: string } | null>(null)
   const [compare, setCompare] = useState<CompareMode>('original')
   const [busy, setBusy] = useState(false)
@@ -110,6 +113,7 @@ export default function App() {
       try {
         const buffer = await decodeAudioFile(file)
         setOriginal(buffer)
+        setSourceFile(file)
         setHumanized(null)
         setFileName(file.name)
         setFileMeta({ size: file.size, type: file.type || 'audio' })
@@ -300,6 +304,9 @@ export default function App() {
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6 space-y-6">
+        <MetadataPanel audioFile={sourceFile} />
+        <StemSeparator />
+
         {!original && <DropZone onFiles={onFiles} disabled={busy} />}
 
         {original && (
@@ -329,6 +336,7 @@ export default function App() {
                     className="btn btn-ghost !text-xs"
                     onClick={() => {
                       setOriginal(null)
+                      setSourceFile(null)
                       setHumanized(null)
                       setDetection(null)
                       setFileName('')
@@ -594,7 +602,7 @@ export default function App() {
       <Modal open={showAbout} title="Honesty & limits" onClose={() => setShowAbout(false)}>
         <div className="space-y-3 text-sm">
           <p>
-            <strong className="text-violet-100">Spectral Humanizer</strong> is a creative audio
+            <strong className="text-violet-100">Spectral Studio</strong> is a creative audio
             toolkit for artists working with AI-assisted music. Detection measures real signal
             features (dynamics, envelope stability, rests, spectral motion, pitch lock, stereo
             correlation) and explains the score in plain English — it is{' '}
