@@ -13,6 +13,8 @@ type Stereo = [Float32Array, Float32Array]
 type StemOutput = { name: string; url: string }
 
 const STEM_NAMES = ['Drums', 'Bass', 'Other / Instruments', 'Vocals'] as const
+const errorText = (error: unknown) =>
+  error instanceof Error ? `${error.name}: ${error.message}` : String(error)
 
 function makeWindow(length: number, overlap: number): Float32Array {
   const window = new Float32Array(length).fill(1)
@@ -32,7 +34,6 @@ function encodeStereoWav(stereo: Stereo): Blob {
   const writeText = (offset: number, value: string) => {
     for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i))
   }
-
   writeText(0, 'RIFF')
   view.setUint32(4, 36 + dataBytes, true)
   writeText(8, 'WAVE')
@@ -46,7 +47,6 @@ function encodeStereoWav(stereo: Stereo): Blob {
   view.setUint16(34, 16, true)
   writeText(36, 'data')
   view.setUint32(40, dataBytes, true)
-
   let offset = 44
   for (let i = 0; i < length; i++) {
     for (let channel = 0; channel < 2; channel++) {
@@ -66,6 +66,7 @@ export function StemSeparator() {
   const [status, setStatus] = useState('Choose a full track to separate into four stems.')
   const [busy, setBusy] = useState(false)
   const [engine, setEngine] = useState('')
+  const [diagnostics, setDiagnostics] = useState('')
 
   useEffect(() => () => {
     for (const stem of stems) URL.revokeObjectURL(stem.url)
@@ -75,11 +76,13 @@ export function StemSeparator() {
     if (!file || busy) return
     setBusy(true)
     setStems([])
+    setDiagnostics('')
+    let gpuFailure = 'Not attempted'
+    let wasmFailure = 'Not attempted'
 
     try {
       setStatus('Decoding full track…')
       const decoded = await decodeAudioFile(file)
-
       setStatus('Resampling full track to stereo 44.1 kHz…')
       const targetLength = Math.ceil(decoded.duration * SAMPLE_RATE)
       const offline = new OfflineAudioContext(2, targetLength, SAMPLE_RATE)
@@ -97,11 +100,22 @@ export function StemSeparator() {
       let session = sessionRef.current
       let TensorConstructor = tensorConstructorRef.current
       if (!session || !TensorConstructor) {
-        setStatus('Preparing the AI model (about 166 MB, first run only)…')
         const threads = window.crossOriginIsolated
           ? Math.max(1, Math.min(navigator.hardwareConcurrency || 2, 4))
           : 1
-
+        let gpuInfo = 'WebGPU API unavailable'
+        try {
+          const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<{ limits: { maxBufferSize: number; maxStorageBufferBindingSize: number; maxComputeWorkgroupStorageSize: number }> | null }> }).gpu
+          if (gpu) {
+            const adapter = await gpu.requestAdapter()
+            gpuInfo = adapter
+              ? `WebGPU adapter available; max buffer ${Math.round(adapter.limits.maxBufferSize / 1048576)} MiB; max storage binding ${Math.round(adapter.limits.maxStorageBufferBindingSize / 1048576)} MiB`
+              : 'WebGPU API present, but no adapter was returned'
+          }
+        } catch (error) {
+          gpuInfo = `WebGPU adapter probe failed: ${errorText(error)}`
+        }
+        setStatus(`Loading AI model · ${gpuInfo} · ${threads} WASM thread(s)…`)
         try {
           const webgpu = await import('onnxruntime-web/webgpu')
           webgpu.env.wasm.numThreads = threads
@@ -111,16 +125,26 @@ export function StemSeparator() {
           })
           TensorConstructor = webgpu.Tensor as typeof import('onnxruntime-web').Tensor
           setEngine('WebGPU')
-        } catch (gpuError) {
-          console.warn('WebGPU unavailable for stem separation; falling back to WASM.', gpuError)
-          const wasm = await import('onnxruntime-web')
-          wasm.env.wasm.numThreads = threads
-          session = await wasm.InferenceSession.create(MODEL_URL, {
-            executionProviders: ['wasm'],
-            graphOptimizationLevel: 'all',
-          })
-          TensorConstructor = wasm.Tensor
-          setEngine('WASM CPU')
+          setDiagnostics(`Engine: WebGPU\n${gpuInfo}\nWASM threads configured: ${threads}\nModel session: created successfully`)
+        } catch (error) {
+          gpuFailure = errorText(error)
+          console.warn('WebGPU model session creation failed.', error)
+          setStatus('WebGPU session failed; testing WASM CPU…')
+          try {
+            const wasm = await import('onnxruntime-web')
+            wasm.env.wasm.numThreads = threads
+            session = await wasm.InferenceSession.create(MODEL_URL, {
+              executionProviders: ['wasm'],
+              graphOptimizationLevel: 'all',
+            })
+            TensorConstructor = wasm.Tensor
+            setEngine('WASM CPU')
+            setDiagnostics(`Engine: WASM CPU\n${gpuInfo}\nWASM threads configured: ${threads}\nWebGPU session error: ${gpuFailure}\nWASM session: created successfully`)
+          } catch (error) {
+            wasmFailure = errorText(error)
+            setDiagnostics(`Both model engines failed to create a session.\n${gpuInfo}\nWASM threads configured: ${threads}\nWebGPU error: ${gpuFailure}\nWASM error: ${wasmFailure}\nDevice: ${navigator.userAgent}\nHardware concurrency: ${navigator.hardwareConcurrency || 'unknown'}\nCross-origin isolated: ${window.crossOriginIsolated}`)
+            throw new Error(`Both WebGPU and WASM failed. WebGPU: ${gpuFailure}. WASM: ${wasmFailure}`)
+          }
         }
         sessionRef.current = session
         tensorConstructorRef.current = TensorConstructor
@@ -136,10 +160,10 @@ export function StemSeparator() {
       const chunkBuffer = new Float32Array(2 * SEGMENT_SAMPLES)
       let activeSession = session!
       let Tensor = TensorConstructor!
-      let activeEngine = engine
+      let activeEngine = engine || (diagnostics.includes('WASM CPU') ? 'WASM CPU' : 'WebGPU')
 
       for (let chunk = 0; chunk < chunks; chunk++) {
-        setStatus(`Separating full track · segment ${chunk + 1} of ${chunks} · ${activeEngine || 'AI model'}`)
+        setStatus(`Separating full track · segment ${chunk + 1} of ${chunks} · ${activeEngine}`)
         const start = chunk * STRIDE
         const end = Math.min(start + SEGMENT_SAMPLES, total)
         const chunkLength = end - start
@@ -147,10 +171,8 @@ export function StemSeparator() {
         if (chunk === 0) chunkWindow.fill(1, 0, OVERLAP)
         if (chunk === chunks - 1) chunkWindow.fill(1, SEGMENT_SAMPLES - OVERLAP)
         chunkBuffer.fill(0)
-
         for (let channel = 0; channel < 2; channel++) {
-          chunkBuffer
-            .subarray(channel * SEGMENT_SAMPLES, channel * SEGMENT_SAMPLES + chunkLength)
+          chunkBuffer.subarray(channel * SEGMENT_SAMPLES, channel * SEGMENT_SAMPLES + chunkLength)
             .set(mix[channel].subarray(start, end))
         }
 
@@ -160,42 +182,46 @@ export function StemSeparator() {
           result = await activeSession.run({ mix: input })
         } catch (inferenceError) {
           if (activeEngine !== 'WebGPU') throw inferenceError
-          setStatus('WebGPU inference failed; switching to the CPU engine…')
+          gpuFailure = `Session ran but inference failed: ${errorText(inferenceError)}`
+          setStatus('WebGPU inference failed; switching to WASM CPU…')
           await activeSession.release()
           const wasm = await import('onnxruntime-web')
           const threads = window.crossOriginIsolated
             ? Math.max(1, Math.min(navigator.hardwareConcurrency || 2, 4))
             : 1
           wasm.env.wasm.numThreads = threads
-          activeSession = await wasm.InferenceSession.create(MODEL_URL, {
-            executionProviders: ['wasm'],
-            graphOptimizationLevel: 'all',
-          })
-          Tensor = wasm.Tensor
-          activeEngine = 'WASM CPU'
-          sessionRef.current = activeSession
-          tensorConstructorRef.current = Tensor
-          setEngine(activeEngine)
-          const input = new Tensor('float32', chunkBuffer, [1, 2, SEGMENT_SAMPLES])
-          result = await activeSession.run({ mix: input })
+          try {
+            activeSession = await wasm.InferenceSession.create(MODEL_URL, {
+              executionProviders: ['wasm'],
+              graphOptimizationLevel: 'all',
+            })
+            Tensor = wasm.Tensor
+            activeEngine = 'WASM CPU'
+            sessionRef.current = activeSession
+            tensorConstructorRef.current = Tensor
+            setEngine(activeEngine)
+            setDiagnostics(`Engine: WASM CPU (fallback)\nWebGPU error: ${gpuFailure}\nWASM session: created successfully`)
+            const input = new Tensor('float32', chunkBuffer, [1, 2, SEGMENT_SAMPLES])
+            result = await activeSession.run({ mix: input })
+          } catch (wasmError) {
+            wasmFailure = errorText(wasmError)
+            setDiagnostics(`WebGPU inference error: ${gpuFailure}\nWASM fallback error: ${wasmFailure}\nDevice: ${navigator.userAgent}`)
+            throw new Error(`WebGPU inference and WASM fallback failed. WebGPU: ${gpuFailure}. WASM: ${wasmFailure}`)
+          }
         }
         const tensor = result.stems
         if (!tensor) throw new Error('The separation model returned no stem tensor.')
         const values = tensor.data as Float32Array
-
         for (let stem = 0; stem < 4; stem++) {
           const stemOffset = stem * 2 * SEGMENT_SAMPLES
           for (let channel = 0; channel < 2; channel++) {
             const channelOffset = stemOffset + channel * SEGMENT_SAMPLES
             for (let sample = 0; sample < chunkLength; sample++) {
-              output[stem][channel][start + sample] +=
-                values[channelOffset + sample]! * chunkWindow[sample]!
+              output[stem][channel][start + sample] += values[channelOffset + sample]! * chunkWindow[sample]!
             }
           }
         }
-        for (let sample = 0; sample < chunkLength; sample++) {
-          weights[start + sample] += chunkWindow[sample]!
-        }
+        for (let sample = 0; sample < chunkLength; sample++) weights[start + sample] += chunkWindow[sample]!
         await new Promise((resolve) => globalThis.setTimeout(resolve, 0))
       }
 
@@ -207,7 +233,6 @@ export function StemSeparator() {
           }
         }
       }
-
       const nextStems = output.map((channels, index) => ({
         name: STEM_NAMES[index]!,
         url: URL.createObjectURL(encodeStereoWav(channels)),
@@ -216,7 +241,10 @@ export function StemSeparator() {
       setStatus(`Separation complete for ${minutes}:${seconds}. Preview or download each full-length stem below.`)
     } catch (error) {
       console.error(error)
-      setStatus(error instanceof Error ? error.message : 'Stem separation failed.')
+      setStatus(errorText(error))
+      if (!diagnostics && (gpuFailure !== 'Not attempted' || wasmFailure !== 'Not attempted')) {
+        setDiagnostics(`WebGPU error: ${gpuFailure}\nWASM error: ${wasmFailure}`)
+      }
     } finally {
       setBusy(false)
     }
@@ -233,7 +261,6 @@ export function StemSeparator() {
         </div>
         <span className="text-[10px] uppercase tracking-wider text-orange-300/70">No audio upload</span>
       </div>
-
       <label className="block rounded-xl border border-dashed border-violet-400/30 bg-black/20 p-4">
         <span className="block text-xs text-violet-200 mb-2">Choose an audio file</span>
         <input
@@ -244,37 +271,39 @@ export function StemSeparator() {
           onChange={(event) => {
             setFile(event.target.files?.[0] ?? null)
             setStems([])
+            setDiagnostics('')
             setStatus(event.target.files?.[0] ? 'Ready to separate the full track.' : 'Choose a full track to separate into four stems.')
           }}
         />
         {file && <span className="block mt-2 text-[10px] text-violet-300/60 break-all">{file.name}</span>}
       </label>
-
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn btn-primary" disabled={!file || busy} onClick={() => void separate()}>
           {busy ? 'Separating…' : 'Separate full track into 4 stems'}
         </button>
         <p className="text-xs text-violet-300/70" aria-live="polite">{status}</p>
       </div>
-
+      {diagnostics && (
+        <details className="rounded-lg border border-violet-400/20 bg-black/25 p-3">
+          <summary className="cursor-pointer text-xs font-semibold text-violet-200">Engine diagnostics</summary>
+          <pre className="mt-2 whitespace-pre-wrap break-words text-[10px] leading-relaxed text-violet-300/75">{diagnostics}</pre>
+        </details>
+      )}
       {stems.length > 0 && (
         <div className="grid sm:grid-cols-2 gap-3">
           {stems.map((stem) => (
             <div key={stem.name} className="rounded-xl border border-violet-500/15 bg-black/25 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-violet-100">{stem.name}</span>
-                <a className="text-xs text-orange-200 underline underline-offset-2" href={stem.url} download={`${stem.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.wav`}>
-                  Download WAV
-                </a>
+                <a className="text-xs text-orange-200 underline underline-offset-2" href={stem.url} download={`${stem.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.wav`}>Download WAV</a>
               </div>
               <audio className="w-full h-9" controls preload="none" src={stem.url} />
             </div>
           ))}
         </div>
       )}
-
       <p className="text-[10px] leading-relaxed text-violet-300/50">
-        The first run downloads an approximately 166 MB model from Hugging Face. The model runs on your device; only the model file is downloaded. Full tracks are processed in overlapping segments. Longer tracks require substantially more phone memory and processing time; if your browser runs low on memory, try a shorter file or close other apps and retry.
+        Audio and separation stay on your device. The first run downloads an approximately 166 MB model. Engine diagnostics show WebGPU adapter limits and separate WebGPU/WASM errors to help tune Android compatibility. Longer tracks need additional memory for audio buffers and four exported stems.
       </p>
     </section>
   )
