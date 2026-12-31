@@ -62,6 +62,7 @@ export function StemSeparator() {
   const sessionRef = useRef<InferenceSession | null>(null)
   const tensorConstructorRef = useRef<typeof import('onnxruntime-web').Tensor | null>(null)
   const [file, setFile] = useState<File | null>(null)
+  const [localModelFile, setLocalModelFile] = useState<File | null>(null)
   const [stems, setStems] = useState<StemOutput[]>([])
   const [status, setStatus] = useState('Choose a full track to separate into four stems.')
   const [busy, setBusy] = useState(false)
@@ -99,6 +100,10 @@ export function StemSeparator() {
 
       let session = sessionRef.current
       let TensorConstructor = tensorConstructorRef.current
+      // A user-selected local model bypasses browser CORS/redirect issues with remote model hosting.
+      const modelSource: string | Uint8Array = localModelFile
+        ? new Uint8Array(await localModelFile.arrayBuffer())
+        : MODEL_URL
       if (!session || !TensorConstructor) {
         const threads = window.crossOriginIsolated
           ? Math.max(1, Math.min(navigator.hardwareConcurrency || 2, 4))
@@ -119,7 +124,7 @@ export function StemSeparator() {
         try {
           const webgpu = await import('onnxruntime-web/webgpu')
           webgpu.env.wasm.numThreads = threads
-          session = await webgpu.InferenceSession.create(MODEL_URL, {
+          session = await webgpu.InferenceSession.create(modelSource, {
             executionProviders: ['webgpu'],
             graphOptimizationLevel: 'all',
           })
@@ -133,7 +138,7 @@ export function StemSeparator() {
           try {
             const wasm = await import('onnxruntime-web')
             wasm.env.wasm.numThreads = threads
-            session = await wasm.InferenceSession.create(MODEL_URL, {
+            session = await wasm.InferenceSession.create(modelSource, {
               executionProviders: ['wasm'],
               graphOptimizationLevel: 'all',
             })
@@ -191,7 +196,7 @@ export function StemSeparator() {
             : 1
           wasm.env.wasm.numThreads = threads
           try {
-            activeSession = await wasm.InferenceSession.create(MODEL_URL, {
+            activeSession = await wasm.InferenceSession.create(modelSource, {
               executionProviders: ['wasm'],
               graphOptimizationLevel: 'all',
             })
@@ -262,6 +267,22 @@ export function StemSeparator() {
         <span className="text-[10px] uppercase tracking-wider text-orange-300/70">No audio upload</span>
       </div>
       <label className="block rounded-xl border border-dashed border-violet-400/30 bg-black/20 p-4">
+        <span className="block text-xs text-violet-200 mb-2">AI model file (optional — choose the 166 MB HT-Demucs ONNX file you downloaded)</span>
+        <input
+          type="file"
+          accept=".onnx,application/octet-stream"
+          className="block w-full text-xs text-violet-200 file:mr-3 file:rounded-lg file:border-0 file:bg-violet-700 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white"
+          disabled={busy}
+          onChange={(event) => {
+            setLocalModelFile(event.target.files?.[0] ?? null)
+            sessionRef.current = null
+            tensorConstructorRef.current = null
+            setDiagnostics('')
+          }}
+        />
+        <span className="block mt-2 text-[10px] text-violet-300/60">{localModelFile ? `Using local model: ${localModelFile.name}` : 'No local model selected — app will try its online model URL.'}</span>
+      </label>
+      <label className="block rounded-xl border border-dashed border-violet-400/30 bg-black/20 p-4">
         <span className="block text-xs text-violet-200 mb-2">Choose an audio file</span>
         <input
           type="file"
@@ -303,7 +324,7 @@ export function StemSeparator() {
         </div>
       )}
       <p className="text-[10px] leading-relaxed text-violet-300/50">
-        Audio and separation stay on your device. The first run downloads an approximately 166 MB model. Engine diagnostics show WebGPU adapter limits and separate WebGPU/WASM errors to help tune Android compatibility. Longer tracks need additional memory for audio buffers and four exported stems.
+        Audio and separation stay on your device. If no local model is selected, the first run downloads an approximately 166 MB model. Engine diagnostics show WebGPU adapter limits and separate WebGPU/WASM errors to help tune Android compatibility. Longer tracks need additional memory for audio buffers and four exported stems.
       </p>
     </section>
   )
