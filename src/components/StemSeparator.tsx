@@ -8,7 +8,6 @@ const SAMPLE_RATE = 44100
 const SEGMENT_SAMPLES = 343980
 const OVERLAP = Math.floor(SEGMENT_SAMPLES / 4)
 const STRIDE = SEGMENT_SAMPLES - OVERLAP
-const MAX_DURATION_SECONDS = 90
 
 type Stereo = [Float32Array, Float32Array]
 type StemOutput = { name: string; url: string }
@@ -64,7 +63,7 @@ export function StemSeparator() {
   const tensorConstructorRef = useRef<typeof import('onnxruntime-web').Tensor | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [stems, setStems] = useState<StemOutput[]>([])
-  const [status, setStatus] = useState('Choose a track to separate into four stems.')
+  const [status, setStatus] = useState('Choose a full track to separate into four stems.')
   const [busy, setBusy] = useState(false)
   const [engine, setEngine] = useState('')
 
@@ -78,13 +77,10 @@ export function StemSeparator() {
     setStems([])
 
     try {
-      setStatus('Decoding audio…')
+      setStatus('Decoding full track…')
       const decoded = await decodeAudioFile(file)
-      if (decoded.duration > MAX_DURATION_SECONDS) {
-        throw new Error('For this mobile-first build, the current limit is 90 seconds per separation. Shorten the track and try again.')
-      }
 
-      setStatus('Resampling to stereo 44.1 kHz…')
+      setStatus('Resampling full track to stereo 44.1 kHz…')
       const targetLength = Math.ceil(decoded.duration * SAMPLE_RATE)
       const offline = new OfflineAudioContext(2, targetLength, SAMPLE_RATE)
       const source = offline.createBufferSource()
@@ -95,6 +91,8 @@ export function StemSeparator() {
       const mix: Stereo = [audio.getChannelData(0), audio.getChannelData(1)]
       const total = mix[0].length
       const chunks = Math.max(1, Math.ceil(total / STRIDE))
+      const minutes = Math.floor(decoded.duration / 60)
+      const seconds = Math.floor(decoded.duration % 60).toString().padStart(2, '0')
 
       let session = sessionRef.current
       let TensorConstructor = tensorConstructorRef.current
@@ -128,7 +126,7 @@ export function StemSeparator() {
         tensorConstructorRef.current = TensorConstructor
       }
 
-      setStatus('Allocating stem buffers…')
+      setStatus(`Allocating audio buffers for ${minutes}:${seconds}…`)
       const output = Array.from(
         { length: 4 },
         (): Stereo => [new Float32Array(total), new Float32Array(total)],
@@ -141,7 +139,7 @@ export function StemSeparator() {
       let activeEngine = engine
 
       for (let chunk = 0; chunk < chunks; chunk++) {
-        setStatus(`Separating stems · segment ${chunk + 1} of ${chunks} · ${activeEngine || 'AI model'}`)
+        setStatus(`Separating full track · segment ${chunk + 1} of ${chunks} · ${activeEngine || 'AI model'}`)
         const start = chunk * STRIDE
         const end = Math.min(start + SEGMENT_SAMPLES, total)
         const chunkLength = end - start
@@ -201,7 +199,7 @@ export function StemSeparator() {
         await new Promise((resolve) => globalThis.setTimeout(resolve, 0))
       }
 
-      setStatus('Recombining overlapping segments and preparing WAV files…')
+      setStatus('Recombining overlapping segments and preparing four full-length WAV files…')
       for (let stem = 0; stem < 4; stem++) {
         for (let channel = 0; channel < 2; channel++) {
           for (let sample = 0; sample < total; sample++) {
@@ -215,7 +213,7 @@ export function StemSeparator() {
         url: URL.createObjectURL(encodeStereoWav(channels)),
       }))
       setStems(nextStems)
-      setStatus('Separation complete. Preview or download each stem below.')
+      setStatus(`Separation complete for ${minutes}:${seconds}. Preview or download each full-length stem below.`)
     } catch (error) {
       console.error(error)
       setStatus(error instanceof Error ? error.message : 'Stem separation failed.')
@@ -230,7 +228,7 @@ export function StemSeparator() {
         <div>
           <h3 className="font-display text-lg text-violet-50">AI stem separation</h3>
           <p className="text-[10px] text-violet-300/55 mt-0.5">
-            HT-Demucs · vocals, drums, bass and instruments · on-device inference
+            HT-Demucs · full-track vocals, drums, bass and instruments · on-device inference
           </p>
         </div>
         <span className="text-[10px] uppercase tracking-wider text-orange-300/70">No audio upload</span>
@@ -246,7 +244,7 @@ export function StemSeparator() {
           onChange={(event) => {
             setFile(event.target.files?.[0] ?? null)
             setStems([])
-            setStatus(event.target.files?.[0] ? 'Ready to separate.' : 'Choose a track to separate into four stems.')
+            setStatus(event.target.files?.[0] ? 'Ready to separate the full track.' : 'Choose a full track to separate into four stems.')
           }}
         />
         {file && <span className="block mt-2 text-[10px] text-violet-300/60 break-all">{file.name}</span>}
@@ -254,7 +252,7 @@ export function StemSeparator() {
 
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn btn-primary" disabled={!file || busy} onClick={() => void separate()}>
-          {busy ? 'Separating…' : 'Separate into 4 stems'}
+          {busy ? 'Separating…' : 'Separate full track into 4 stems'}
         </button>
         <p className="text-xs text-violet-300/70" aria-live="polite">{status}</p>
       </div>
@@ -276,7 +274,7 @@ export function StemSeparator() {
       )}
 
       <p className="text-[10px] leading-relaxed text-violet-300/50">
-        The first run downloads an approximately 166 MB model from Hugging Face. The model runs on your device; only the model file is downloaded. Processing speed and memory use depend on your phone and browser. The current mobile limit is 90 seconds per track.
+        The first run downloads an approximately 166 MB model from Hugging Face. The model runs on your device; only the model file is downloaded. Full tracks are processed in overlapping segments. Longer tracks require substantially more phone memory and processing time; if your browser runs low on memory, try a shorter file or close other apps and retry.
       </p>
     </section>
   )
