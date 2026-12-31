@@ -81,7 +81,7 @@ export function StemSeparator() {
       setStatus('Decoding audio…')
       const decoded = await decodeAudioFile(file)
       if (decoded.duration > MAX_DURATION_SECONDS) {
-        throw new Error('For this mobile-first build, the current limit is 4 minutes per separation. Shorten the track and try again.')
+        throw new Error('For this mobile-first build, the current limit is 90 seconds per separation. Shorten the track and try again.')
       }
 
       setStatus('Resampling to stereo 44.1 kHz…')
