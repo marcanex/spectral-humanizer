@@ -105,7 +105,7 @@ export function StemSeparator() {
           : 1
         let gpuInfo = 'WebGPU API unavailable'
         try {
-          const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<{ limits: { maxBufferSize: number; maxStorageBufferBindingSize: number; maxComputeWorkgroupStorageSize: number }> | null }> }).gpu
+          const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<{ limits: { maxBufferSize: number; maxStorageBufferBindingSize: number } } | null> } }).gpu
           if (gpu) {
             const adapter = await gpu.requestAdapter()
             gpuInfo = adapter
