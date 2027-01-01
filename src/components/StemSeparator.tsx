@@ -186,10 +186,12 @@ export function StemSeparator() {
         }
 
         let result: Awaited<ReturnType<InferenceSession['run']>>
+        let inputTensor = new Tensor('float32', chunkBuffer, [1, 2, SEGMENT_SAMPLES])
         try {
-          const input = new Tensor('float32', chunkBuffer, [1, 2, SEGMENT_SAMPLES])
-          result = await activeSession.run({ mix: input })
+          result = await activeSession.run({ mix: inputTensor })
+          inputTensor.dispose()
         } catch (inferenceError) {
+          inputTensor.dispose()
           if (activeEngine !== 'WebGPU') throw inferenceError
           gpuFailure = `Session ran but inference failed: ${errorText(inferenceError)}`
           setStatus('WebGPU inference failed; switching to WASM CPU…')
@@ -210,8 +212,9 @@ export function StemSeparator() {
             tensorConstructorRef.current = Tensor
             setEngine(activeEngine)
             setDiagnostics(`Engine: WASM CPU (fallback)\nWebGPU error: ${gpuFailure}\nWASM session: created successfully`)
-            const input = new Tensor('float32', chunkBuffer, [1, 2, SEGMENT_SAMPLES])
-            result = await activeSession.run({ mix: input })
+            inputTensor = new Tensor('float32', chunkBuffer, [1, 2, SEGMENT_SAMPLES])
+            result = await activeSession.run({ mix: inputTensor })
+            inputTensor.dispose()
           } catch (wasmError) {
             wasmFailure = errorText(wasmError)
             setDiagnostics(`WebGPU inference error: ${gpuFailure}\nWASM fallback error: ${wasmFailure}\nDevice: ${navigator.userAgent}`)
@@ -221,7 +224,7 @@ export function StemSeparator() {
         const tensor = result.stems
         if (!tensor) throw new Error('The separation model returned no stem tensor.')
         const values = tensor.data as Float32Array
-        for (let stem = 0; stem < 4; stem++) {
+        for (let stem = 0; stem < 6; stem++) {
           const stemOffset = stem * 2 * SEGMENT_SAMPLES
           for (let channel = 0; channel < 2; channel++) {
             const channelOffset = stemOffset + channel * SEGMENT_SAMPLES
@@ -230,12 +233,13 @@ export function StemSeparator() {
             }
           }
         }
+        tensor.dispose()
         for (let sample = 0; sample < chunkLength; sample++) weights[start + sample] += chunkWindow[sample]!
         await new Promise((resolve) => globalThis.setTimeout(resolve, 0))
       }
 
       setStatus('Recombining overlapping segments and preparing six full-length WAV files…')
-      for (let stem = 0; stem < 4; stem++) {
+      for (let stem = 0; stem < 6; stem++) {
         for (let channel = 0; channel < 2; channel++) {
           for (let sample = 0; sample < total; sample++) {
             output[stem][channel][sample] /= Math.max(weights[sample]!, 1e-8)
