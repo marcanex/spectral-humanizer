@@ -3,7 +3,7 @@ import type { InferenceSession } from 'onnxruntime-web'
 import { decodeAudioFile } from '../lib/audioUtils'
 
 const MODEL_URL =
-  'https://huggingface.co/StemSplitio/htdemucs-onnx/resolve/main/htdemucs_fp16weights.onnx'
+  'https://huggingface.co/funkzgacilo/audisect/resolve/main/htdemucs_6s_web.onnx'
 const SAMPLE_RATE = 44100
 const SEGMENT_SAMPLES = 343980
 const OVERLAP = Math.floor(SEGMENT_SAMPLES / 4)
@@ -12,7 +12,7 @@ const STRIDE = SEGMENT_SAMPLES - OVERLAP
 type Stereo = [Float32Array, Float32Array]
 type StemOutput = { name: string; url: string }
 
-const STEM_NAMES = ['Drums', 'Bass', 'Other / Instruments', 'Vocals'] as const
+const STEM_NAMES = ['Drums', 'Bass', 'Other / Instruments', 'Vocals', 'Guitar', 'Piano'] as const
 const errorText = (error: unknown) =>
   error instanceof Error ? `${error.name}: ${error.message}` : String(error)
 
@@ -64,7 +64,7 @@ export function StemSeparator() {
   const [file, setFile] = useState<File | null>(null)
   const [localModelFile, setLocalModelFile] = useState<File | null>(null)
   const [stems, setStems] = useState<StemOutput[]>([])
-  const [status, setStatus] = useState('Choose a full track to separate into four stems.')
+  const [status, setStatus] = useState('Choose a full track to separate into six stems.')
   const [busy, setBusy] = useState(false)
   const [engine, setEngine] = useState('')
   const [diagnostics, setDiagnostics] = useState('')
@@ -161,7 +161,7 @@ export function StemSeparator() {
 
       setStatus(`Allocating audio buffers for ${minutes}:${seconds}…`)
       const output = Array.from(
-        { length: 4 },
+        { length: 6 },
         (): Stereo => [new Float32Array(total), new Float32Array(total)],
       )
       const weights = new Float32Array(total)
@@ -234,7 +234,7 @@ export function StemSeparator() {
         await new Promise((resolve) => globalThis.setTimeout(resolve, 0))
       }
 
-      setStatus('Recombining overlapping segments and preparing four full-length WAV files…')
+      setStatus('Recombining overlapping segments and preparing six full-length WAV files…')
       for (let stem = 0; stem < 4; stem++) {
         for (let channel = 0; channel < 2; channel++) {
           for (let sample = 0; sample < total; sample++) {
@@ -265,13 +265,13 @@ export function StemSeparator() {
         <div>
           <h3 className="font-display text-lg text-violet-50">AI stem separation</h3>
           <p className="text-[10px] text-violet-300/55 mt-0.5">
-            HT-Demucs · full-track vocals, drums, bass and instruments · on-device inference
+            HT-Demucs 6-stem · vocals, drums, bass, instruments, guitar and piano · on-device inference
           </p>
         </div>
         <span className="text-[10px] uppercase tracking-wider text-orange-300/70">No audio upload</span>
       </div>
       <label className="block rounded-xl border border-dashed border-violet-400/30 bg-black/20 p-4">
-        <span className="block text-xs text-violet-200 mb-2">AI model file (optional — choose the 166 MB HT-Demucs ONNX file you downloaded)</span>
+        <span className="block text-xs text-violet-200 mb-2">AI model file (recommended — choose the 143 MB WebGPU-ready HT-Demucs 6-stem file)</span>
         <input
           type="file"
           accept=".onnx,application/octet-stream"
@@ -304,7 +304,7 @@ export function StemSeparator() {
       </label>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn btn-primary" disabled={!file || busy} onClick={() => void separate()}>
-          {busy ? 'Separating…' : 'Separate full track into 4 stems'}
+          {busy ? 'Separating…' : 'Separate full track into 6 stems'}
         </button>
         <p className="text-xs text-violet-300/70" aria-live="polite">{status}</p>
       </div>
@@ -328,7 +328,7 @@ export function StemSeparator() {
         </div>
       )}
       <p className="text-[10px] leading-relaxed text-violet-300/50">
-        Audio and separation stay on your device. If no local model is selected, the first run downloads an approximately 166 MB model. Engine diagnostics show WebGPU adapter limits and separate WebGPU/WASM errors to help tune Android compatibility. Longer tracks need additional memory for audio buffers and four exported stems.
+        Audio and separation stay on your device. If no local model is selected, the first run downloads an approximately 166 MB model. Engine diagnostics show WebGPU adapter limits and separate WebGPU/WASM errors to help tune Android compatibility. Longer tracks need additional memory for audio buffers and six exported stems.
       </p>
     </section>
   )
