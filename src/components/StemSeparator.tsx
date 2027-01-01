@@ -101,9 +101,13 @@ export function StemSeparator() {
       let session = sessionRef.current
       let TensorConstructor = tensorConstructorRef.current
       // A user-selected local model bypasses browser CORS/redirect issues with remote model hosting.
-      const modelSource: string | Uint8Array = localModelFile
+      const modelSource = localModelFile
         ? new Uint8Array(await localModelFile.arrayBuffer())
-        : MODEL_URL
+        : new Uint8Array(await (async () => {
+            const response = await fetch(MODEL_URL)
+            if (!response.ok) throw new Error(`Model download failed: HTTP ${response.status} ${response.statusText}`)
+            return response.arrayBuffer()
+          })())
       if (!session || !TensorConstructor) {
         const threads = window.crossOriginIsolated
           ? Math.max(1, Math.min(navigator.hardwareConcurrency || 2, 4))
