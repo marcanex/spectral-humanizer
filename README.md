@@ -33,7 +33,7 @@ npm run deploy
 - Reads embedded audio tags and technical properties from supported formats using the browser-compatible `music-metadata` parser.
 - Shows common tags and native format-specific tags, including parser warnings where available.
 - Reads image EXIF, GPS, XMP and related fields from supported image formats using `exifr`.
-- Runs four-stem HT-Demucs ONNX separation in the browser (vocals, drums, bass and other/instruments) with WebGPU when available and WASM CPU fallback. The first model download is approximately 166 MB; current mobile duration limit is 90 seconds.
+- Runs six-stem HT-Demucs ONNX separation in the browser (vocals, drums, bass, other/instruments, guitar and piano) with a constant-folded WebGPU-ready model. The model download is approximately 143 MB; current mobile duration limit is 90 seconds.
 - Exports parsed audio or image metadata as JSON. All parsing is local; inspect GPS and device fields before sharing exported image metadata.
 
 ## Install on mobile
@@ -51,7 +51,7 @@ Spectral Studio is configured as an installable progressive web app (PWA). Open 
 7. WAV export — 16-bit PCM or 32-bit float
 8. History — session metadata in localStorage
 9. Metadata Lab — audio tags, native fields, technical properties, image EXIF/XMP and JSON export
-10. Four-stem HT-Demucs AI separation with per-stem preview and WAV export
+10. Six-stem HT-Demucs AI separation with per-stem preview and WAV export
 11. Keyboard shortcuts, settings, and honesty / limits modal
 
 ## Detection heuristics
@@ -77,7 +77,7 @@ Audio is processed in the browser and is not uploaded to an app backend or separ
 
 ## Stem separation model
 
-The browser separator uses the HT-Demucs ONNX export published by StemSplitio. The model is downloaded on first use and runs locally through ONNX Runtime Web. Model and upstream Demucs licensing/attribution are documented by the model publisher; see the [browser integration guide](https://stemsplit.github.io/demucs-onnx/browser/) and [model repository](https://huggingface.co/StemSplitio/htdemucs-onnx).
+The browser separator uses the Audisect WebGPU-ready HT-Demucs 6-stem ONNX export, derived from StemSplit's model. Constant folding removes the unsupported inverse-STFT ConstantOfShape operation for ONNX Runtime Web's WebGPU backend. The model is downloaded on first use and runs locally through ONNX Runtime Web. Model and upstream Demucs licensing/attribution are documented by the model publisher; see the [browser integration guide](https://stemsplit.github.io/demucs-onnx/browser/) and [model repository](https://huggingface.co/StemSplitio/htdemucs-onnx).
 
 ## License
 
