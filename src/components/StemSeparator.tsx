@@ -297,7 +297,7 @@ export function StemSeparator() {
             setFile(event.target.files?.[0] ?? null)
             setStems([])
             setDiagnostics('')
-            setStatus(event.target.files?.[0] ? 'Ready to separate the full track.' : 'Choose a full track to separate into four stems.')
+            setStatus(event.target.files?.[0] ? 'Ready to separate the full track.' : 'Choose a full track to separate into six stems.')
           }}
         />
         {file && <span className="block mt-2 text-[10px] text-violet-300/60 break-all">{file.name}</span>}
@@ -328,7 +328,7 @@ export function StemSeparator() {
         </div>
       )}
       <p className="text-[10px] leading-relaxed text-violet-300/50">
-        Audio and separation stay on your device. If no local model is selected, the first run downloads an approximately 166 MB model. Engine diagnostics show WebGPU adapter limits and separate WebGPU/WASM errors to help tune Android compatibility. Longer tracks need additional memory for audio buffers and six exported stems.
+        Audio and separation stay on your device. If no local model is selected, the first run downloads an approximately 143 MB WebGPU-ready model. Engine diagnostics show WebGPU adapter limits and separate WebGPU/WASM errors to help tune Android compatibility. Longer tracks need additional memory for audio buffers and six exported stems.
       </p>
     </section>
   )
