@@ -80,6 +80,7 @@ export function StemSeparator() {
     setDiagnostics('')
     let gpuFailure = 'Not attempted'
     let wasmFailure = 'Not attempted'
+    let gpuDeviceLoss = 'No device-loss event captured'
 
     try {
       setStatus('Decoding full track…')
@@ -139,9 +140,11 @@ export function StemSeparator() {
           setDiagnostics(`Engine: WebGPU (high-performance preference)\n${gpuInfo}\nWASM threads configured: ${threads}\nModel session: created successfully\nGPU device-loss monitor: active`)
           const gpuDevice = (webgpu.env as unknown as { webgpu?: { device?: { lost?: Promise<{ message?: string; reason?: string }> } } }).webgpu?.device
           gpuDevice?.lost?.then((info) => {
-            setDiagnostics((previous) => `${previous}\nGPU DEVICE LOST — reason: ${info.reason ?? 'unknown'}; message: ${info.message ?? 'none'}`)
+            gpuDeviceLoss = `GPU DEVICE LOST — reason: ${info.reason ?? 'unknown'}; message: ${info.message ?? 'none'}`
+            setDiagnostics((previous) => `${previous}\n${gpuDeviceLoss}`)
           }).catch((error: unknown) => {
-            setDiagnostics((previous) => `${previous}\nGPU device-loss monitor error: ${errorText(error)}`)
+            gpuDeviceLoss = `GPU device-loss monitor error: ${errorText(error)}`
+            setDiagnostics((previous) => `${previous}\n${gpuDeviceLoss}`)
           })
         } catch (error) {
           gpuFailure = errorText(error)
@@ -202,6 +205,13 @@ export function StemSeparator() {
           inputTensor.dispose()
           if (activeEngine !== 'WebGPU') throw inferenceError
           gpuFailure = `Session ran but inference failed: ${errorText(inferenceError)}`
+          const webgpuState = await import('onnxruntime-web/webgpu')
+          const currentDevice = (webgpuState.env as unknown as { webgpu?: { device?: { lost?: Promise<{ message?: string; reason?: string }> } } }).webgpu?.device
+          if (currentDevice?.lost) {
+            const loss = await Promise.race([currentDevice.lost, new Promise<null>((resolve) => globalThis.setTimeout(() => resolve(null), 1200))])
+            if (loss) gpuDeviceLoss = `GPU DEVICE LOST — reason: ${loss.reason ?? 'unknown'}; message: ${loss.message ?? 'none'}`
+          }
+          setDiagnostics((previous) => `${previous}\n${gpuFailure}\n${gpuDeviceLoss}`)
           setStatus('WebGPU inference failed; switching to WASM CPU…')
           await activeSession.release()
           const wasm = await import('onnxruntime-web')
@@ -219,7 +229,7 @@ export function StemSeparator() {
             sessionRef.current = activeSession
             tensorConstructorRef.current = Tensor
             setEngine(activeEngine)
-            setDiagnostics(`Engine: WASM CPU (fallback)\nWebGPU error: ${gpuFailure}\nWASM session: created successfully`)
+            setDiagnostics((previous) => `${previous}\nEngine: WASM CPU (fallback)\nWebGPU error: ${gpuFailure}\n${gpuDeviceLoss}\nWASM session: created successfully`)
             inputTensor = new Tensor('float32', chunkBuffer, [1, 2, SEGMENT_SAMPLES])
             result = await activeSession.run({ mix: inputTensor })
             inputTensor.dispose()
