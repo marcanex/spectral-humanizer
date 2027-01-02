@@ -128,13 +128,21 @@ export function StemSeparator() {
         try {
           const webgpu = await import('onnxruntime-web/webgpu')
           webgpu.env.wasm.numThreads = threads
+          // Prefer the phone's high-performance GPU rather than a power-saving adapter.
+          ;(webgpu.env as unknown as { webgpu: { powerPreference: string } }).webgpu.powerPreference = 'high-performance'
           session = await webgpu.InferenceSession.create(modelSource, {
             executionProviders: ['webgpu'],
             graphOptimizationLevel: 'all',
           })
           TensorConstructor = webgpu.Tensor as typeof import('onnxruntime-web').Tensor
           setEngine('WebGPU')
-          setDiagnostics(`Engine: WebGPU\n${gpuInfo}\nWASM threads configured: ${threads}\nModel session: created successfully`)
+          setDiagnostics(`Engine: WebGPU (high-performance preference)\n${gpuInfo}\nWASM threads configured: ${threads}\nModel session: created successfully\nGPU device-loss monitor: active`)
+          const gpuDevice = (webgpu.env as unknown as { webgpu?: { device?: { lost?: Promise<{ message?: string; reason?: string }> } } }).webgpu?.device
+          gpuDevice?.lost?.then((info) => {
+            setDiagnostics((previous) => `${previous}\nGPU DEVICE LOST — reason: ${info.reason ?? 'unknown'}; message: ${info.message ?? 'none'}`)
+          }).catch((error: unknown) => {
+            setDiagnostics((previous) => `${previous}\nGPU device-loss monitor error: ${errorText(error)}`)
+          })
         } catch (error) {
           gpuFailure = errorText(error)
           console.warn('WebGPU model session creation failed.', error)
